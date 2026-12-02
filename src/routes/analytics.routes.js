@@ -1,11 +1,18 @@
 import { Router } from 'express';
 import { authenticate, requireActive } from '../middleware/auth.js';
+import { createUserRateLimiter } from '../middleware/rateLimit.js';
 import { getAnalytics } from '../services/analytics.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = Router();
 
-router.use(authenticate, requireActive);
+const analyticsLimiter = createUserRateLimiter(undefined, {
+  windowMs: 60 * 1000,
+  limit: 60,
+  keyPrefix: 'analytics',
+});
+
+router.use(authenticate, requireActive, analyticsLimiter);
 
 router.get(
   '/overview',

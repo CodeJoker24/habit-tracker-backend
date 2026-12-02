@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate, requireActive } from '../middleware/auth.js';
 import { idempotency } from '../middleware/idempotency.js';
+import { createUserRateLimiter } from '../middleware/rateLimit.js';
 import { validateBody } from '../middleware/validate.js';
 import { safeRecompute } from '../services/gamification.service.js';
 import {
@@ -18,7 +19,7 @@ import { completionSchema, createHabitSchema, updateHabitSchema } from '../utils
 
 const router = Router();
 
-router.use(authenticate, requireActive, idempotency);
+router.use(authenticate, requireActive, createUserRateLimiter(), idempotency);
 
 router.get(
   '/',

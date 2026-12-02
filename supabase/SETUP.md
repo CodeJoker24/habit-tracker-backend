@@ -55,6 +55,7 @@ Run these in order in the same SQL editor:
 - `migrations/0006_deletion_and_award_fix.sql` makes badge awards idempotent and adds the admin-only account deletion function.
 - `migrations/0007_avatar_storage.sql` configures avatar storage and public-profile fields.
 - `migrations/0008_cleanup_and_feedback.sql` creates the user feedback table, adds notification delete policies and indexes the notification cleanup query.
+- `migrations/0009_hardening.sql` removes avatar write policies, adds the admin audit log, and schedules retention cleanup with `pg_cron` when the extension is available.
 
 Verify with:
 
@@ -117,8 +118,10 @@ npm run dev   # backend
 npm run dev   # frontend, in the other terminal
 ```
 
-Register, sign in, open `/dashboard`, visit `/rewards`, and open `/admin` with the promoted account. On `/timer`, enter any value from 1 to 240 minutes to use a custom session length. Submit a suggestion or bug from `/feedback` and review it under **Admin → Feedback**.
+Register, sign in, open `/dashboard`, visit `/rewards`, and open `/admin` with the promoted account. On `/timer`, enter any value from 1 to 240 minutes to use a custom session length. Submit a suggestion or bug from `/feedback` and review it under **Admin → Feedback**. Administrative actions and retention runs appear under **Admin → Audit trail**.
 
 ## Later phases
 
-Phase 5+ needs `SUPABASE_SERVICE_ROLE_KEY` (Supabase dashboard → Project Settings → API) and `DATABASE_URL` using the transaction pooler on port 6543. Keep both in `backend/.env` only; never put a service-role key in `frontend/`.
+The running service needs `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `DATABASE_URL` using the transaction pooler on port 6543. Migrations use `DIRECT_DATABASE_URL` on the session pooler. Keep these in `backend/.env` only; only the Supabase URL and publishable key may reach `frontend/`.
+
+Retention requires `pg_cron`. The migration enables it when available and skips scheduling safely when the extension is not permitted on the project.

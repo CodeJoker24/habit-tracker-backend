@@ -21,12 +21,6 @@ export const supabase = createClientSafely(
   'Supabase anon client',
 );
 
-export const supabaseAdmin = createClientSafely(
-  config.supabase.url,
-  config.supabase.serviceRoleKey,
-  'Supabase service-role client',
-);
-
 export const createUserClient = (token) => {
   if (!config.supabase.url || !config.supabase.anonKey) {
     throw createError(503, 'Authentication service is not configured');

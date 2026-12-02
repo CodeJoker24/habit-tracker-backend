@@ -2,6 +2,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { redisReady } from './config/redis.js';
 import { corsMiddleware } from './middleware/cors.js';
+import { requestContext } from './middleware/requestContext.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
@@ -15,6 +16,7 @@ export const createApp = () => {
   app.set('trust proxy', 1);
 
   app.use(helmet());
+  app.use(requestContext);
   app.use(corsMiddleware);
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));

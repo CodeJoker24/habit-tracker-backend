@@ -78,8 +78,9 @@ Key decisions:
 3. **Gamification is server-authoritative.** XP, badge eligibility, notifications and leaderboard ranks are derived from stored events. Clients cannot submit XP or badge awards.
 4. **Writes are idempotent and version-aware.** Mutations may carry `X-Operation-Id` for replay-safe receipts and `X-Base-Version` for optimistic concurrency; stale updates return `409` with the current version.
 5. **Realtime state is shared.** Redis backs both the Socket.IO adapter and the rate-limit store so all three Render instances share events and counters. Without `REDIS_URL` the service falls back to in-memory behaviour for single-instance local development.
-6. **Retention is enforced by the API.** Read notifications and old focus sessions are pruned while the relevant lists are loaded, keeping the retention rule close to the data that needs it.
-7. **Secrets stay server-side.** Supabase secret keys and database URLs are environment variables. Only the Supabase URL and publishable key are ever exposed to browsers.
+6. **Retention runs on a schedule.** A daily `pg_cron` job prunes read notifications after 30 days, focus sessions after a year and expired idempotency receipts. Administrators can trigger the same function from the audit tab.
+7. **Secrets stay server-side.** Database URLs and server credentials are environment variables. Only the Supabase URL and publishable key are ever exposed to browsers.
+8. **Every admin action is auditable.** Deletions, badge changes, feedback updates and retention runs are written to `admin_audit_log` through a guarded RPC.
 
 ## Project structure
 
@@ -151,12 +152,13 @@ Next steps:
 | `CLIENT_URL` | Production | Comma-separated browser origins allowed by CORS and Socket.IO |
 | `SUPABASE_URL` | Yes | Supabase project URL |
 | `SUPABASE_ANON_KEY` | Yes | Publishable/anon key used for Auth and user-scoped data clients |
-| `SUPABASE_SERVICE_ROLE_KEY` | Production | Secret key, backend-only; never expose it to the browser |
-| `DATABASE_URL` | Production | Supabase transaction pooler string (port `6543`) used by the health check |
+| `DATABASE_URL` | Production | Supabase transaction pooler string (port `6543`) used by health checks |
 | `DIRECT_DATABASE_URL` | Migrations | Session/direct pooler string (port `5432`) used by `npm run db:migrate` |
 | `REDIS_URL` | Recommended | Shared Redis for rate limits and Socket.IO; injected by `render.yaml` |
-| `RATE_LIMIT_WINDOW_MS` | No | Rate-limit window, default `900000` |
-| `RATE_LIMIT_MAX` | No | Requests per window, default `100`; Render blueprint uses `300` |
+| `RATE_LIMIT_WINDOW_MS` | No | Anonymous rate-limit window, default `900000` |
+| `RATE_LIMIT_MAX` | No | Anonymous requests per window, default `100`; Render blueprint uses `300` |
+| `RATE_LIMIT_USER_WINDOW_MS` | No | Authenticated rate-limit window, default `60000` |
+| `RATE_LIMIT_USER_MAX` | No | Authenticated requests per window, default `120`; Render blueprint uses `180` |
 | `LOG_LEVEL` | No | `debug`, `info`, `warn` or `error` |
 
 `DIRECT_DATABASE_URL` is only read by the migration script, so it can be omitted from the running service. Use the session pooler when the direct host is IPv6-only.
@@ -174,11 +176,12 @@ Apply the files in `supabase/migrations/` in numeric order. Each file is idempot
 | `0006_deletion_and_award_fix.sql` | Idempotent badge awards and admin-only account deletion |
 | `0007_avatar_storage.sql` | Avatar bucket and public-profile avatar field (display only; uploads retired) |
 | `0008_cleanup_and_feedback.sql` | Feedback table and policies, notification delete policy, cleanup index |
+| `0009_hardening.sql` | Avatar write-policy removal, admin audit log, retention functions and `pg_cron` schedule |
 
 Apply a single migration with the direct connection:
 
 ```bash
-npm run db:migrate -- supabase/migrations/0008_cleanup_and_feedback.sql
+npm run db:migrate -- supabase/migrations/0009_hardening.sql
 ```
 
 Or paste the SQL into the Supabase SQL editor. Verify the project shape with:
@@ -205,7 +208,8 @@ All responses use a `{ "success": boolean, "data"?: unknown, "message"?: string 
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Service status, uptime, instance ID and dependency state |
+| `GET` | `/api/health` | Liveness: process status, uptime, instance ID and dependency state |
+| `GET` | `/api/health/ready` | Readiness: `200` when Postgres is reachable, `503` when it is not |
 | `POST` | `/api/auth/register` | Create an account |
 | `POST` | `/api/auth/login` | Sign in and return a Supabase session |
 | `POST` | `/api/auth/forgot-password` | Send a password-reset email |
@@ -217,7 +221,7 @@ All responses use a `{ "success": boolean, "data"?: unknown, "message"?: string 
 | `POST` | `/api/auth/logout` | Revoke the current session |
 | `GET` | `/api/auth/me` | Current user and profile |
 | `POST` | `/api/auth/reset-password` | Set a new password for the signed-in user |
-| `GET` | `/api/tasks` | List tasks with filters |
+| `GET` | `/api/tasks` | List tasks with filters and cursor pagination |
 | `GET` | `/api/tasks/:id` | Read one task |
 | `POST` | `/api/tasks` | Create a task |
 | `PUT` | `/api/tasks/:id` | Update a task |
@@ -231,11 +235,11 @@ All responses use a `{ "success": boolean, "data"?: unknown, "message"?: string 
 | `DELETE` | `/api/habits/:id` | Delete a habit |
 | `POST` | `/api/habits/completions` | Add a daily completion |
 | `DELETE` | `/api/habits/completions` | Remove a daily completion |
-| `GET` | `/api/timer/sessions` | List sessions and prune those older than 365 days |
+| `GET` | `/api/timer/sessions` | List sessions with cursor pagination |
 | `POST` | `/api/timer/sessions` | Save a completed focus session |
 | `DELETE` | `/api/timer/sessions` | Clear all sessions |
 | `DELETE` | `/api/timer/sessions/:id` | Delete one session |
-| `GET` | `/api/analytics/overview` | Dashboard metrics, series and weekly/monthly/yearly recaps |
+| `GET` | `/api/analytics/overview` | Metrics, series and recaps over the trailing 365 days |
 | `GET` | `/api/gamification/overview` | XP, level, badges, notifications and leaderboard |
 | `POST` | `/api/gamification/recompute` | Recalculate stats and award eligible badges |
 | `PATCH` | `/api/gamification/notifications/:id/read` | Mark one notification read |
@@ -247,9 +251,11 @@ All responses use a `{ "success": boolean, "data"?: unknown, "message"?: string 
 | `GET` | `/api/profile/public/:username` | Read a public profile |
 | `PUT` | `/api/profile` | Update profile fields and preferences |
 | `POST` | `/api/profile/deletion-request` | Request account deletion |
-| `GET` | `/api/feedback` | List your feedback |
+| `GET` | `/api/feedback` | List your feedback with cursor pagination |
 | `POST` | `/api/feedback` | Submit a suggestion or bug report |
 | `DELETE` | `/api/feedback/:id` | Delete your feedback |
+
+List endpoints accept `limit` (capped per resource), `cursor` and `paginated=true`. With `paginated=true` the response is `{ items, nextCursor }`; otherwise the legacy array shape is preserved and the cursor is also returned as `X-Next-Cursor`.
 
 ### Admin
 
@@ -260,6 +266,8 @@ All responses use a `{ "success": boolean, "data"?: unknown, "message"?: string 
 | `DELETE` | `/api/admin/users/:id` | Delete an account and its data |
 | `GET` | `/api/admin/feedback` | List all feedback with author details |
 | `PATCH` | `/api/admin/feedback/:id` | Set feedback status to `open` or `resolved` |
+| `GET` | `/api/admin/audit` | Read the admin audit trail |
+| `POST` | `/api/admin/maintenance/prune` | Run the retention cleanup immediately |
 | `GET` | `/api/badges` | List the badge catalogue |
 | `GET` | `/api/badges/users` | Search members |
 | `POST` | `/api/badges` | Create a badge |
@@ -284,9 +292,11 @@ Clients connect to Socket.IO with `auth: { token }` and the `websocket` transpor
 - The `admin` role is assigned in the database and re-checked by middleware and by `SECURITY DEFINER` functions.
 - Suspended accounts (`is_active = false`) cannot call productivity, gamification, profile or feedback routes.
 - Every body is validated with Zod, and unknown fields are stripped before it reaches a service.
-- Helmet sets security headers, CORS uses an explicit origin allowlist and the rate limiter is Redis-backed in production.
-- Idempotency receipts and version checks prevent duplicate writes and silent overwrites from offline clients.
-- Secrets are read from the environment only. The publishable key may reach the browser; the secret key and database URLs must not.
+- Helmet sets security headers, CORS uses an explicit origin allowlist and both anonymous and per-user rate limits are Redis-backed in production. Localhost origins are only added outside production.
+- Idempotency receipts are awaited before a successful response leaves the process, and version checks prevent silent overwrites from offline clients.
+- Avatar storage policies are read-only; uploads remain retired while existing images still render.
+- Administrative actions are recorded in `admin_audit_log`, and the retention function is only callable by an administrator or the scheduler.
+- Secrets are read from the environment only. The publishable key may reach the browser; database URLs and server credentials must not.
 
 If a secret is exposed, rotate it in Supabase and update the Render environment variables. Deleting the value from chat history is not enough.
 
@@ -296,8 +306,13 @@ If a secret is exposed, rotate it in Supabase and update the Render environment 
 | --- | --- |
 | `npm run dev` | Start with Nodemon |
 | `npm start` | Start the server |
-| `npm run check:supabase` | Verify Auth, required tables/columns and RPC permission guards |
+| `npm run lint` | Cross-platform syntax check for source, scripts and tests |
+| `npm test` | Run the `node:test` unit suite |
+| `npm run check` | Run lint and tests together |
+| `npm run check:supabase` | Verify Auth, required tables/columns and RPC guards, with retries |
 | `npm run db:migrate -- <file>` | Apply one SQL migration with `DIRECT_DATABASE_URL` |
+
+GitHub Actions runs `npm ci`, `npm run lint` and `npm test` on every push and pull request.
 
 ## Deployment
 
@@ -312,8 +327,8 @@ If a secret is exposed, rotate it in Supabase and update the Render environment 
 Checklist:
 
 1. Create the Render blueprint from the repository root.
-2. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` and `DIRECT_DATABASE_URL`.
-3. Set `CLIENT_URL` to the Vercel domain, for example `https://habit-tracker-nu-pearl.vercel.app`.
+2. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DATABASE_URL` and `DIRECT_DATABASE_URL`.
+3. Set `CLIENT_URL` to the Vercel domain only, for example `https://habit-tracker-nu-pearl.vercel.app`.
 4. Confirm the Key Value instance is in the same region and its connection string is wired to `REDIS_URL`.
 5. Keep the Socket.IO client on the `websocket` transport so sticky sessions are unnecessary.
 6. Apply migrations with the direct/session connection, never the transaction pooler.

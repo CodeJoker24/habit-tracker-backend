@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate, requireActive } from '../middleware/auth.js';
+import { createUserRateLimiter } from '../middleware/rateLimit.js';
 import {
   deleteAllNotifications,
   deleteNotification,
@@ -12,7 +13,13 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = Router();
 
-router.use(authenticate, requireActive);
+const recomputeLimiter = createUserRateLimiter(undefined, {
+  windowMs: 60 * 1000,
+  limit: 12,
+  keyPrefix: 'gamification-recompute',
+});
+
+router.use(authenticate, requireActive, createUserRateLimiter());
 
 router.get(
   '/overview',
@@ -23,6 +30,7 @@ router.get(
 
 router.post(
   '/recompute',
+  recomputeLimiter,
   asyncHandler(async (req, res) => {
     res.json({ success: true, data: await recomputeGamification(req.auth.token, req.auth.user.id) });
   }),

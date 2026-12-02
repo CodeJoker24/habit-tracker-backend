@@ -1,8 +1,10 @@
 import { dataClient, unwrap } from './supabaseData.js';
 
-const dayKey = (value) => new Date(value).toISOString().slice(0, 10);
+export const ANALYSIS_WINDOW_DAYS = 365;
 
-const shiftDays = (date, days) => {
+export const dayKey = (value) => new Date(value).toISOString().slice(0, 10);
+
+export const shiftDays = (date, days) => {
   const next = new Date(date);
   next.setUTCDate(next.getUTCDate() + days);
   return next;
@@ -18,7 +20,7 @@ const countByDay = (items, field) => {
   return counts;
 };
 
-const dailySeries = (tasks) => {
+export const dailySeries = (tasks) => {
   const today = new Date();
   const counts = countByDay(tasks, 'completed_at');
   return Array.from({ length: 7 }, (_, index) => {
@@ -30,7 +32,7 @@ const dailySeries = (tasks) => {
   });
 };
 
-const weeklySeries = (tasks) => {
+export const weeklySeries = (tasks) => {
   const today = new Date();
   return Array.from({ length: 4 }, (_, index) => {
     const end = shiftDays(today, (index - 3) * 7);
@@ -47,7 +49,7 @@ const weeklySeries = (tasks) => {
   });
 };
 
-const monthlySeries = (tasks) => {
+export const monthlySeries = (tasks) => {
   const today = new Date();
   return Array.from({ length: 6 }, (_, index) => {
     const month = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - (5 - index), 1));
@@ -64,7 +66,7 @@ const monthlySeries = (tasks) => {
   });
 };
 
-const habitSeries = (completions) => {
+export const habitSeries = (completions) => {
   const counts = new Map();
   completions.forEach((item) => {
     counts.set(item.completed_on, (counts.get(item.completed_on) || 0) + 1);
@@ -79,7 +81,7 @@ const habitSeries = (completions) => {
   });
 };
 
-const currentStreak = (completions) => {
+export const currentStreak = (completions) => {
   const dates = new Set(completions.map((item) => item.completed_on));
   const cursor = new Date();
   if (!dates.has(dayKey(cursor))) cursor.setUTCDate(cursor.getUTCDate() - 1);
@@ -92,14 +94,14 @@ const currentStreak = (completions) => {
   return streak;
 };
 
-const periodStart = (days) => {
+export const periodStart = (days) => {
   const start = new Date();
   start.setUTCHours(0, 0, 0, 0);
   start.setUTCDate(start.getUTCDate() - (days - 1));
   return start;
 };
 
-const buildRecap = (days, tasks, completions, sessions, badges) => {
+export const buildRecap = (days, tasks, completions, sessions, badges) => {
   const startKey = dayKey(periodStart(days));
   const within = (value) => Boolean(value) && dayKey(value) >= startKey;
   const periodTasks = tasks.filter((task) => task.status === 'completed' && within(task.completed_at));
@@ -116,14 +118,29 @@ const buildRecap = (days, tasks, completions, sessions, badges) => {
   };
 };
 
+const countOf = (result, message) => {
+  if (result.error) unwrap(result, message);
+  return result.count ?? 0;
+};
+
 export const getAnalytics = async (token) => {
   const client = dataClient(token);
-  const [tasks, habits, completions, sessions, userBadges] = await Promise.all([
-    client.from('tasks').select('status, completed_at'),
+  const windowStart = periodStart(ANALYSIS_WINDOW_DAYS);
+  const windowIso = windowStart.toISOString();
+  const windowKey = dayKey(windowStart);
+
+  const [completedCount, pendingCount, tasks, habits, completions, sessions, userBadges] = await Promise.all([
+    client.from('tasks').select('id', { count: 'exact', head: true }).eq('status', 'completed'),
+    client.from('tasks').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    client
+      .from('tasks')
+      .select('status, completed_at')
+      .eq('status', 'completed')
+      .gte('completed_at', windowIso),
     client.from('habits').select('id, frequency'),
-    client.from('habit_completions').select('completed_on'),
-    client.from('timer_sessions').select('duration_minutes, ended_at'),
-    client.from('user_badges').select('earned_at'),
+    client.from('habit_completions').select('completed_on').gte('completed_on', windowKey),
+    client.from('timer_sessions').select('duration_minutes, ended_at').gte('ended_at', windowIso),
+    client.from('user_badges').select('earned_at').gte('earned_at', windowIso),
   ]);
 
   const taskRows = unwrap(tasks, 'Could not load task analytics');
@@ -138,12 +155,13 @@ export const getAnalytics = async (token) => {
   const expected = dailyHabits * 7;
 
   return {
-    completedTasks: taskRows.filter((task) => task.status === 'completed').length,
-    pendingTasks: taskRows.filter((task) => task.status === 'pending').length,
+    completedTasks: countOf(completedCount, 'Could not count completed tasks'),
+    pendingTasks: countOf(pendingCount, 'Could not count pending tasks'),
     habitCompletionRate: expected ? Math.min(100, Math.round((recentCompletions.length / expected) * 100)) : 0,
     currentStreak: currentStreak(completionRows),
     focusMinutes: sessionRows.reduce((total, session) => total + session.duration_minutes, 0),
     sessions: sessionRows.length,
+    rangeDays: ANALYSIS_WINDOW_DAYS,
     recaps: {
       weekly: buildRecap(7, taskRows, completionRows, sessionRows, badgeRows),
       monthly: buildRecap(30, taskRows, completionRows, sessionRows, badgeRows),

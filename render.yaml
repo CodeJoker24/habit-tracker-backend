@@ -20,13 +20,15 @@ services:
         value: 900000
       - key: RATE_LIMIT_MAX
         value: 300
+      - key: RATE_LIMIT_USER_WINDOW_MS
+        value: 60000
+      - key: RATE_LIMIT_USER_MAX
+        value: 180
       - key: CLIENT_URL
-        value: http://localhost:5173,https://habit-tracker-nu-pearl.vercel.app
+        value: https://habit-tracker-nu-pearl.vercel.app
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY
-        sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: DATABASE_URL
         sync: false

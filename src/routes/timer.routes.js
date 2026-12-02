@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate, requireActive } from '../middleware/auth.js';
 import { idempotency } from '../middleware/idempotency.js';
+import { createUserRateLimiter } from '../middleware/rateLimit.js';
 import { validateBody } from '../middleware/validate.js';
 import { safeRecompute } from '../services/gamification.service.js';
 import {
@@ -9,19 +10,24 @@ import {
   deleteSession,
   listSessions,
 } from '../services/timer.service.js';
+import { wantsPagination } from '../services/supabaseData.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { timerSessionSchema } from '../utils/validation.js';
 
 const router = Router();
 
-router.use(authenticate, requireActive, idempotency);
+router.use(authenticate, requireActive, createUserRateLimiter(), idempotency);
 
 router.get(
   '/sessions',
   asyncHandler(async (req, res) => {
-    const result = await listSessions(req.auth.token, req.auth.user.id);
-    if (result.pruned) await safeRecompute(req.auth.token, req.auth.user.id);
-    res.json({ success: true, data: result.sessions });
+    const result = await listSessions(req.auth.token, req.auth.user.id, req.query);
+    if (result.nextCursor) res.set('X-Next-Cursor', result.nextCursor);
+    res.json({
+      success: true,
+      data: wantsPagination(req.query) ? result : result.items,
+      ...(wantsPagination(req.query) ? {} : { nextCursor: result.nextCursor }),
+    });
   }),
 );
 

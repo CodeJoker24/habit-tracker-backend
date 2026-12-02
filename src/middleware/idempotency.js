@@ -1,5 +1,6 @@
 import { createUserClient } from '../config/supabase.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { logger } from '../utils/logger.js';
 
 const mutations = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -19,17 +20,34 @@ export const idempotency = asyncHandler(async (req, res, next) => {
     return res.json(receipt.data.result);
   }
 
-  let body = null;
   const originalJson = res.json.bind(res);
   res.json = (value) => {
-    body = value;
-    return originalJson(value);
-  };
+    if (res.statusCode < 200 || res.statusCode >= 300) return originalJson(value);
 
-  res.on('finish', () => {
-    if (res.statusCode < 200 || res.statusCode >= 300 || !body) return;
-    client.from('operation_receipts').insert({ operation_id: operationId, result: body }).then(() => null);
-  });
+    client
+      .from('operation_receipts')
+      .insert({ operation_id: operationId, result: value })
+      .then(({ error }) => {
+        if (error && error.code !== '23505') {
+          logger.warn('Could not persist idempotency receipt', {
+            requestId: req.requestId,
+            operationId,
+            code: error.code,
+          });
+        }
+        originalJson(value);
+      })
+      .catch((error) => {
+        logger.warn('Could not persist idempotency receipt', {
+          requestId: req.requestId,
+          operationId,
+          message: error.message,
+        });
+        originalJson(value);
+      });
+
+    return res;
+  };
 
   return next();
 });

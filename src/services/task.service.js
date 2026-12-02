@@ -1,5 +1,8 @@
-import { dataClient, unwrap } from './supabaseData.js';
+import { applyCursor, dataClient, decodeCursor, paginate, unwrap } from './supabaseData.js';
 import { createError } from '../utils/httpError.js';
+
+const MAX_LIMIT = 500;
+const DEFAULT_LIMIT = 200;
 
 const assertVersion = async (client, id, expectedVersion) => {
   const current = unwrap(
@@ -16,14 +19,23 @@ const assertVersion = async (client, id, expectedVersion) => {
 };
 
 export const listTasks = async (token, filters = {}) => {
-  let query = dataClient(token).from('tasks').select('*').order('created_at', { ascending: false });
+  const limit = Math.min(MAX_LIMIT, Math.max(1, Number(filters.limit) || DEFAULT_LIMIT));
+  let query = dataClient(token)
+    .from('tasks')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(limit + 1);
 
   if (filters.status) query = query.eq('status', filters.status);
   if (filters.priority) query = query.eq('priority', filters.priority);
   if (filters.due === 'upcoming') query = query.gte('due_at', new Date().toISOString()).eq('status', 'pending');
   if (filters.due === 'overdue') query = query.lt('due_at', new Date().toISOString()).eq('status', 'pending');
 
-  return unwrap(await query, 'Could not load tasks');
+  query = applyCursor(query, decodeCursor(filters.cursor), 'created_at');
+
+  const rows = unwrap(await query, 'Could not load tasks');
+  return paginate(rows, limit, 'created_at');
 };
 
 export const getTask = async (token, id) => {

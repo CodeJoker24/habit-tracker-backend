@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { config } from '../config/env.js';
 import { authenticate, requireActive } from '../middleware/auth.js';
-import { createRateLimiter } from '../middleware/rateLimit.js';
+import { createRateLimiter, createUserRateLimiter } from '../middleware/rateLimit.js';
 import { validateBody } from '../middleware/validate.js';
 import { loginUser, logoutUser, registerUser, requestPasswordReset, updatePassword } from '../services/auth.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -55,6 +55,7 @@ export const createAuthRoutes = (useRedis = false) => {
   router.post(
     '/logout',
     authenticate,
+    createUserRateLimiter(),
     asyncHandler(async (req, res) => {
       await logoutUser(req.auth.token);
       res.json({ success: true, message: 'Signed out' });
@@ -64,6 +65,7 @@ export const createAuthRoutes = (useRedis = false) => {
   router.get(
     '/me',
     authenticate,
+    createUserRateLimiter(undefined, { keyPrefix: 'auth-me' }),
     asyncHandler(async (req, res) => {
       res.json({
         success: true,
@@ -76,6 +78,7 @@ export const createAuthRoutes = (useRedis = false) => {
     '/reset-password',
     authenticate,
     requireActive,
+    createUserRateLimiter(undefined, { keyPrefix: 'auth-reset' }),
     validateBody(resetPasswordSchema),
     asyncHandler(async (req, res) => {
       await updatePassword(req.auth.token, req.body.password);

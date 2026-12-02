@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate, requireActive } from '../middleware/auth.js';
+import { createUserRateLimiter } from '../middleware/rateLimit.js';
 import { validateBody } from '../middleware/validate.js';
 import {
   getProfile,
@@ -13,7 +14,7 @@ import { profileUpdateSchema } from '../utils/validation.js';
 
 const router = Router();
 
-router.use(authenticate, requireActive);
+router.use(authenticate, requireActive, createUserRateLimiter());
 
 router.get(
   '/',

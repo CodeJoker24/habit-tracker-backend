@@ -1,24 +1,22 @@
-import { dataClient, unwrap } from './supabaseData.js';
+import { applyCursor, dataClient, decodeCursor, paginate, unwrap } from './supabaseData.js';
 
-const sessionCutoff = () => new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();
+const MAX_LIMIT = 100;
+const DEFAULT_LIMIT = 50;
 
-export const listSessions = async (token, userId) => {
-  const client = dataClient(token);
-  const prunedResult = await client
+export const listSessions = async (token, userId, options = {}) => {
+  const limit = Math.min(MAX_LIMIT, Math.max(1, Number(options.limit) || DEFAULT_LIMIT));
+  let query = dataClient(token)
     .from('timer_sessions')
-    .delete()
+    .select('*')
     .eq('user_id', userId)
-    .lt('ended_at', sessionCutoff())
-    .select('id');
-  const sessions = unwrap(
-    await client
-      .from('timer_sessions')
-      .select('*')
-      .order('ended_at', { ascending: false })
-      .limit(50),
-    'Could not load timer sessions',
-  );
-  return { sessions, pruned: prunedResult.data?.length ?? 0 };
+    .order('ended_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(limit + 1);
+
+  query = applyCursor(query, decodeCursor(options.cursor), 'ended_at');
+
+  const rows = unwrap(await query, 'Could not load timer sessions');
+  return paginate(rows, limit, 'ended_at');
 };
 
 export const createSession = async (token, values) => {
