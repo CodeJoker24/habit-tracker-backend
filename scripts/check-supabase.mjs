@@ -95,6 +95,18 @@ const results = await Promise.all([
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"p_user_id":"00000000-0000-0000-0000-000000000000"}' },
   ),
   check(
+    'Promotion RPC blocks anon (0010)',
+    '/rest/v1/rpc/admin_promote_user',
+    [401, 403],
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"p_user_id":"00000000-0000-0000-0000-000000000000"}' },
+  ),
+  check(
+    'Account search RPC blocks anon (0010)',
+    '/rest/v1/rpc/admin_search_accounts',
+    [401, 403],
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"p_search":"test"}' },
+  ),
+  check(
     'Audit RPC blocks anon (0009)',
     '/rest/v1/rpc/admin_record_audit',
     [401, 403],

@@ -56,6 +56,7 @@ Run these in order in the same SQL editor:
 - `migrations/0007_avatar_storage.sql` configures avatar storage and public-profile fields.
 - `migrations/0008_cleanup_and_feedback.sql` creates the user feedback table, adds notification delete policies and indexes the notification cleanup query.
 - `migrations/0009_hardening.sql` removes avatar write policies, adds the admin audit log, and schedules retention cleanup with `pg_cron` when the extension is available.
+- `migrations/0010_admin_controls.sql` adds administrator promotion, role-aware account search and protection against deleting administrator accounts.
 
 Verify with:
 
@@ -80,6 +81,8 @@ where email = 'your@email.com';
 If `is_active` is false, the dashboard shows "Suspended" and every protected API returns `403`.
 
 The privilege guard allows this because the SQL editor has no browser session. A signed-in ordinary user cannot change their own role.
+
+After the first administrator exists, promote other active members from **Admin → Overview → Promote an administrator**. Promotions and any pending deletion request withdrawal are recorded in the audit trail. Administrator accounts cannot request deletion and cannot be deleted from the admin panel.
 
 ## 6. Configure Auth URLs
 

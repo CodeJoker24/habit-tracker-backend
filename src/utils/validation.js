@@ -115,3 +115,7 @@ export const feedbackSchema = z.object({
 export const feedbackStatusSchema = z.object({
   status: z.enum(['open', 'resolved']),
 });
+
+export const userIdParamsSchema = z.object({
+  id: z.string().uuid(),
+});

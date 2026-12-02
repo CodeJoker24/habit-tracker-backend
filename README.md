@@ -41,7 +41,7 @@ REST and realtime API for the Habit Tracker productivity platform. It handles au
 - **Gamification:** server-computed XP, levels and streaks; a database-driven badge engine with 1,100+ seeded definitions; earned badges, notifications and a leaderboard RPC.
 - **Notifications:** unread counts, mark one or all as read, delete one or clear all, and automatic pruning of read notifications older than 30 days.
 - **Feedback:** authenticated suggestion and bug submissions with per-user history and deletion.
-- **Administration:** summary counts, deletion requests, account deletion, feedback review and badge create/update/award actions, all gated by the database-backed `admin` role.
+- **Administration:** summary counts, administrator promotion, deletion requests, protected admin accounts, feedback review and badge create/update/award actions, all gated by the database-backed `admin` role.
 - **Realtime:** authenticated Socket.IO user rooms for instant XP, badge and notification refresh, shared across instances with the Redis adapter.
 - **Operational hardening:** Helmet, CORS allowlist, IP-aware rate limits, Zod validation, idempotency receipts, centralized errors, structured logging and a dependency-aware health endpoint.
 
@@ -81,7 +81,7 @@ Key decisions:
 5. **Realtime state is shared.** Redis backs both the Socket.IO adapter and the rate-limit store so all three Render instances share events and counters. Without `REDIS_URL` the service falls back to in-memory behaviour for single-instance local development.
 6. **Retention runs on a schedule.** A daily `pg_cron` job prunes read notifications after 30 days, focus sessions after a year and expired idempotency receipts. Administrators can trigger the same function from the audit tab.
 7. **Secrets stay server-side.** Database URLs and server credentials are environment variables. Only the Supabase URL and publishable key are ever exposed to browsers.
-8. **Every admin action is auditable.** Deletions, badge changes, feedback updates and retention runs are written to `admin_audit_log` through a guarded RPC.
+8. **Every admin action is auditable.** Deletions, administrator promotions, badge changes, feedback updates and retention runs are written to `admin_audit_log` through a guarded RPC.
 
 ## Project structure
 
@@ -140,8 +140,8 @@ Redis is optional locally. Without it, rate limits and Socket.IO use in-memory s
 Next steps:
 
 1. Apply the migrations in order, or run each file with `npm run db:migrate -- supabase/migrations/<file>.sql`.
-2. Copy the Supabase project URL, publishable key, secret key and pooler connection strings into `.env`.
-3. Promote an account to admin with the SQL in [Database and migrations](#database-and-migrations).
+2. Copy the Supabase project URL, publishable key and pooler connection strings into `.env`.
+3. Promote the first account with the SQL in [Database and migrations](#database-and-migrations), then use **Admin → Overview** for later promotions.
 4. Start the frontend with `VITE_API_BASE_URL=http://localhost:5000/api` or keep `/api` and use the Vite proxy.
 
 ## Environment variables
@@ -178,11 +178,12 @@ Apply the files in `supabase/migrations/` in numeric order. Each file is idempot
 | `0007_avatar_storage.sql` | Avatar bucket and public-profile avatar field (display only; uploads retired) |
 | `0008_cleanup_and_feedback.sql` | Feedback table and policies, notification delete policy, cleanup index |
 | `0009_hardening.sql` | Avatar write-policy removal, admin audit log, retention functions and `pg_cron` schedule |
+| `0010_admin_controls.sql` | Administrator promotion, protected admin accounts and role-aware account search |
 
 Apply a single migration with the direct connection:
 
 ```bash
-npm run db:migrate -- supabase/migrations/0009_hardening.sql
+npm run db:migrate -- supabase/migrations/0010_admin_controls.sql
 ```
 
 Or paste the SQL into the Supabase SQL editor. Verify the project shape with:
@@ -191,13 +192,15 @@ Or paste the SQL into the Supabase SQL editor. Verify the project shape with:
 npm run check:supabase
 ```
 
-Promote and activate an administrator:
+Promote and activate an administrator directly in SQL for the initial account:
 
 ```sql
 update public.profiles
 set role = 'admin', is_active = true
 where email = 'you@example.com';
 ```
+
+After that, administrators can promote other active accounts from **Admin → Overview**. Administrator accounts cannot request deletion and cannot be deleted from the admin panel.
 
 In Supabase Auth, set the Site URL to the production frontend and add its `/reset-password` route to the redirect allowlist.
 
@@ -264,7 +267,9 @@ List endpoints accept `limit` (capped per resource), `cursor` and `paginated=tru
 | --- | --- | --- |
 | `GET` | `/api/admin/summary` | User and activity counts |
 | `GET` | `/api/admin/deletion-requests` | Accounts awaiting deletion |
-| `DELETE` | `/api/admin/users/:id` | Delete an account and its data |
+| `GET` | `/api/admin/users` | Search accounts with role and active state |
+| `POST` | `/api/admin/users/:id/promote` | Promote an active account to administrator |
+| `DELETE` | `/api/admin/users/:id` | Delete a non-administrator account and its data |
 | `GET` | `/api/admin/feedback` | List all feedback with author details |
 | `PATCH` | `/api/admin/feedback/:id` | Set feedback status to `open` or `resolved` |
 | `GET` | `/api/admin/audit` | Read the admin audit trail |
@@ -291,6 +296,7 @@ Clients connect to Socket.IO with `auth: { token }` and the `websocket` transpor
 - Supabase access tokens are verified server-side with `getUser()` before any protected handler runs.
 - Profile lookups and all data reads run through a user-scoped client so Postgres RLS enforces ownership.
 - The `admin` role is assigned in the database and re-checked by middleware and by `SECURITY DEFINER` functions.
+- Administrator accounts cannot submit deletion requests, and an administrator cannot delete their own account or another administrator from the panel.
 - Suspended accounts (`is_active = false`) cannot call productivity, gamification, profile or feedback routes.
 - Every body is validated with Zod, and unknown fields are stripped before it reaches a service.
 - Helmet sets security headers, CORS uses an explicit origin allowlist and both anonymous and per-user rate limits are Redis-backed in production. Localhost origins are only added outside production.

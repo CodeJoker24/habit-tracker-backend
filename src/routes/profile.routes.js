@@ -10,6 +10,7 @@ import {
   updateProfile,
 } from '../services/profile.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { createError } from '../utils/httpError.js';
 import { profileUpdateSchema } from '../utils/validation.js';
 
 const router = Router();
@@ -51,6 +52,9 @@ router.put(
 router.post(
   '/deletion-request',
   asyncHandler(async (req, res) => {
+    if (req.auth.profile.role === 'admin') {
+      throw createError(403, 'Administrator accounts cannot request deletion');
+    }
     res.json({
       success: true,
       data: await requestAccountDeletion(req.auth.token, req.auth.user.id),

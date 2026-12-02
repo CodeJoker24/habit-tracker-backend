@@ -2,13 +2,14 @@ import { Router } from 'express';
 import { createUserClient } from '../config/supabase.js';
 import { authenticate, requireActive, requireRole } from '../middleware/auth.js';
 import { createUserRateLimiter } from '../middleware/rateLimit.js';
-import { validateBody } from '../middleware/validate.js';
+import { validateBody, validateParams } from '../middleware/validate.js';
+import { deleteAccount, promoteAccount, searchAccounts } from '../services/admin.service.js';
 import { listAudit, pruneStaleData, safeRecordAudit } from '../services/audit.service.js';
 import { listAllFeedback, updateFeedbackStatus } from '../services/feedback.service.js';
 import { wantsPagination } from '../services/supabaseData.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { createError } from '../utils/httpError.js';
-import { feedbackStatusSchema } from '../utils/validation.js';
+import { feedbackStatusSchema, userIdParamsSchema } from '../utils/validation.js';
 
 const router = Router();
 
@@ -29,7 +30,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const { data, error } = await createUserClient(req.auth.token)
       .from('profiles')
-      .select('id, email, full_name, account_deletion_requested_at')
+      .select('id, email, full_name, role, account_deletion_requested_at')
       .not('account_deletion_requested_at', 'is', null)
       .order('account_deletion_requested_at', { ascending: true });
 
@@ -92,21 +93,41 @@ router.post(
   }),
 );
 
+router.get(
+  '/users',
+  asyncHandler(async (req, res) => {
+    res.json({
+      success: true,
+      data: await searchAccounts(req.auth.token, String(req.query.search || '')),
+    });
+  }),
+);
+
+router.post(
+  '/users/:id/promote',
+  validateParams(userIdParamsSchema),
+  asyncHandler(async (req, res) => {
+    const result = await promoteAccount(req.auth.token, req.params.id);
+    await safeRecordAudit(req.auth.token, {
+      action: 'user.promote',
+      targetType: 'user',
+      targetId: req.params.id,
+    });
+    res.json({ success: true, data: result });
+  }),
+);
+
 router.delete(
   '/users/:id',
+  validateParams(userIdParamsSchema),
   asyncHandler(async (req, res) => {
-    const { data, error } = await createUserClient(req.auth.token).rpc('admin_delete_user', {
-      p_user_id: req.params.id,
-    });
-
-    if (error) throw createError(400, error.message || 'Could not delete account');
-    if (!data) throw createError(404, 'Account not found');
+    const result = await deleteAccount(req.auth.token, req.auth.user.id, req.params.id);
     await safeRecordAudit(req.auth.token, {
       action: 'user.delete',
       targetType: 'user',
       targetId: req.params.id,
     });
-    res.json({ success: true, data: { deleted: true } });
+    res.json({ success: true, data: result });
   }),
 );
 
