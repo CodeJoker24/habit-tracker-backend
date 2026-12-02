@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { authenticate, requireActive } from '../middleware/auth.js';
 import {
+  deleteAllNotifications,
+  deleteNotification,
   getGamificationOverview,
   markAllNotificationsRead,
   markNotificationRead,
@@ -37,6 +39,26 @@ router.post(
   '/notifications/read-all',
   asyncHandler(async (req, res) => {
     res.json({ success: true, data: await markAllNotificationsRead(req.auth.token) });
+  }),
+);
+
+router.delete(
+  '/notifications',
+  asyncHandler(async (req, res) => {
+    res.json({
+      success: true,
+      data: await deleteAllNotifications(req.auth.token, req.auth.user.id),
+    });
+  }),
+);
+
+router.delete(
+  '/notifications/:id',
+  asyncHandler(async (req, res) => {
+    res.json({
+      success: true,
+      data: await deleteNotification(req.auth.token, req.auth.user.id, req.params.id),
+    });
   }),
 );
 

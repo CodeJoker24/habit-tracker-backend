@@ -3,7 +3,6 @@ import { authenticate, requireActive } from '../middleware/auth.js';
 import { idempotency } from '../middleware/idempotency.js';
 import { validateBody } from '../middleware/validate.js';
 import { safeRecompute } from '../services/gamification.service.js';
-import { emitActivity } from '../sockets/index.js';
 import {
   addCompletion,
   createHabit,
@@ -50,7 +49,6 @@ router.post(
   validateBody(createHabitSchema),
   asyncHandler(async (req, res) => {
     const habit = await createHabit(req.auth.token, req.body);
-    emitActivity(req.auth.user.id, 'habit', 'created', habit?.id);
     res.status(201).json({ success: true, data: habit });
   }),
 );
@@ -60,7 +58,6 @@ router.put(
   validateBody(updateHabitSchema),
   asyncHandler(async (req, res) => {
     const habit = await updateHabit(req.auth.token, req.params.id, req.body, req.get('X-Base-Version'));
-    emitActivity(req.auth.user.id, 'habit', 'updated', req.params.id);
     res.json({ success: true, data: habit });
   }),
 );
@@ -75,7 +72,6 @@ router.post(
       req.body.completed_on,
     );
     await safeRecompute(req.auth.token, req.auth.user.id);
-    emitActivity(req.auth.user.id, 'habit', 'completed', req.body.habit_id);
     res.status(201).json({ success: true, data: result });
   }),
 );
@@ -86,7 +82,6 @@ router.delete(
   asyncHandler(async (req, res) => {
     await removeCompletion(req.auth.token, req.body.habit_id, req.body.completed_on);
     await safeRecompute(req.auth.token, req.auth.user.id);
-    emitActivity(req.auth.user.id, 'habit', 'completion_removed', req.body.habit_id);
     res.json({ success: true, message: 'Completion removed' });
   }),
 );
@@ -96,7 +91,6 @@ router.delete(
   asyncHandler(async (req, res) => {
     await deleteHabit(req.auth.token, req.params.id);
     await safeRecompute(req.auth.token, req.auth.user.id);
-    emitActivity(req.auth.user.id, 'habit', 'deleted', req.params.id);
     res.json({ success: true, message: 'Habit deleted' });
   }),
 );

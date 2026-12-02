@@ -92,19 +92,45 @@ const currentStreak = (completions) => {
   return streak;
 };
 
+const periodStart = (days) => {
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  start.setUTCDate(start.getUTCDate() - (days - 1));
+  return start;
+};
+
+const buildRecap = (days, tasks, completions, sessions, badges) => {
+  const startKey = dayKey(periodStart(days));
+  const within = (value) => Boolean(value) && dayKey(value) >= startKey;
+  const periodTasks = tasks.filter((task) => task.status === 'completed' && within(task.completed_at));
+  const periodCompletions = completions.filter((item) => item.completed_on >= startKey);
+  const periodSessions = sessions.filter((session) => within(session.ended_at));
+
+  return {
+    days,
+    tasks: periodTasks.length,
+    habits: periodCompletions.length,
+    focusMinutes: periodSessions.reduce((total, session) => total + session.duration_minutes, 0),
+    sessions: periodSessions.length,
+    badges: badges.filter((badge) => within(badge.earned_at)).length,
+  };
+};
+
 export const getAnalytics = async (token) => {
   const client = dataClient(token);
-  const [tasks, habits, completions, sessions] = await Promise.all([
+  const [tasks, habits, completions, sessions, userBadges] = await Promise.all([
     client.from('tasks').select('status, completed_at'),
     client.from('habits').select('id, frequency'),
     client.from('habit_completions').select('completed_on'),
-    client.from('timer_sessions').select('duration_minutes'),
+    client.from('timer_sessions').select('duration_minutes, ended_at'),
+    client.from('user_badges').select('earned_at'),
   ]);
 
   const taskRows = unwrap(tasks, 'Could not load task analytics');
   const habitRows = unwrap(habits, 'Could not load habit analytics');
   const completionRows = unwrap(completions, 'Could not load completion analytics');
   const sessionRows = unwrap(sessions, 'Could not load timer analytics');
+  const badgeRows = unwrap(userBadges, 'Could not load achievement analytics');
 
   const sevenDaysAgo = dayKey(shiftDays(new Date(), -6));
   const recentCompletions = completionRows.filter((item) => item.completed_on >= sevenDaysAgo);
@@ -118,6 +144,11 @@ export const getAnalytics = async (token) => {
     currentStreak: currentStreak(completionRows),
     focusMinutes: sessionRows.reduce((total, session) => total + session.duration_minutes, 0),
     sessions: sessionRows.length,
+    recaps: {
+      weekly: buildRecap(7, taskRows, completionRows, sessionRows, badgeRows),
+      monthly: buildRecap(30, taskRows, completionRows, sessionRows, badgeRows),
+      yearly: buildRecap(365, taskRows, completionRows, sessionRows, badgeRows),
+    },
     daily: dailySeries(taskRows),
     weekly: weeklySeries(taskRows),
     monthly: monthlySeries(taskRows),

@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import { createUserClient } from '../config/supabase.js';
 import { authenticate, requireActive, requireRole } from '../middleware/auth.js';
-import { emitActivity } from '../sockets/index.js';
+import { validateBody } from '../middleware/validate.js';
+import { listAllFeedback, updateFeedbackStatus } from '../services/feedback.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { createError } from '../utils/httpError.js';
+import { feedbackStatusSchema } from '../utils/validation.js';
 
 const router = Router();
 
@@ -33,6 +35,24 @@ router.get(
   }),
 );
 
+router.get(
+  '/feedback',
+  asyncHandler(async (req, res) => {
+    res.json({ success: true, data: await listAllFeedback(req.auth.token) });
+  }),
+);
+
+router.patch(
+  '/feedback/:id',
+  validateBody(feedbackStatusSchema),
+  asyncHandler(async (req, res) => {
+    res.json({
+      success: true,
+      data: await updateFeedbackStatus(req.auth.token, req.params.id, req.body.status),
+    });
+  }),
+);
+
 router.delete(
   '/users/:id',
   asyncHandler(async (req, res) => {
@@ -42,7 +62,6 @@ router.delete(
 
     if (error) throw createError(400, error.message || 'Could not delete account');
     if (!data) throw createError(404, 'Account not found');
-    emitActivity(req.auth.user.id, 'account', 'deleted', req.params.id);
     res.json({ success: true, data: { deleted: true } });
   }),
 );

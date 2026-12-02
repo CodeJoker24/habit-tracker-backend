@@ -105,3 +105,13 @@ export const updateBadgeSchema = z.object({
 export const awardBadgeSchema = z.object({
   user_id: z.string().uuid(),
 });
+
+export const feedbackSchema = z.object({
+  category: z.enum(['suggestion', 'bug']),
+  subject: z.string().trim().min(3).max(120),
+  message: z.string().trim().min(10).max(2000),
+});
+
+export const feedbackStatusSchema = z.object({
+  status: z.enum(['open', 'resolved']),
+});

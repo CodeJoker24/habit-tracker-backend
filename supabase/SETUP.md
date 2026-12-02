@@ -47,7 +47,26 @@ and tablename in ('user_stats', 'badges', 'user_badges', 'notifications');
 
 You should see four rows. Badges are awarded and stats are recalculated automatically when tasks, habits or focus sessions change. You can also force a sync from **Rewards → Sync progress**.
 
-## 4. Promote an administrator
+## 4. Apply the remaining migrations
+
+Run these in order in the same SQL editor:
+
+- `migrations/0005_profile_badges_sync.sql` adds profile fields, visibility, notification preferences, favourite badges, expanded badge rules and sync/version support.
+- `migrations/0006_deletion_and_award_fix.sql` makes badge awards idempotent and adds the admin-only account deletion function.
+- `migrations/0007_avatar_storage.sql` configures avatar storage and public-profile fields.
+- `migrations/0008_cleanup_and_feedback.sql` creates the user feedback table, adds notification delete policies and indexes the notification cleanup query.
+
+Verify with:
+
+```sql
+select tablename from pg_tables
+where schemaname = 'public'
+and tablename = 'feedback';
+```
+
+The application removes read notifications older than 30 days and focus sessions older than one year automatically. Users can also delete notifications, feedback, tasks, habits and focus sessions directly.
+
+## 5. Promote an administrator
 
 Create the account through the app first, then run:
 
@@ -61,7 +80,7 @@ If `is_active` is false, the dashboard shows "Suspended" and every protected API
 
 The privilege guard allows this because the SQL editor has no browser session. A signed-in ordinary user cannot change their own role.
 
-## 5. Configure Auth URLs
+## 6. Configure Auth URLs
 
 In **Authentication → URL Configuration**:
 
@@ -75,7 +94,7 @@ Password recovery links point to `${CLIENT_URL}/reset-password`, where `CLIENT_U
 
 In **Authentication → Providers → Email**, decide whether email confirmation is required. If it is enabled, new users must confirm before signing in; otherwise the app signs them in immediately.
 
-## 6. Verify connectivity
+## 7. Verify connectivity
 
 From the `backend` directory:
 
@@ -91,14 +110,14 @@ Expected results:
 
 A DNS or TLS error means the environment cannot reach Supabase; the app will report `Authentication service is unavailable` until connectivity is restored.
 
-## 7. Test the app
+## 8. Test the app
 
 ```bash
 npm run dev   # backend
 npm run dev   # frontend, in the other terminal
 ```
 
-Register, sign in, open `/dashboard`, visit `/rewards`, and open `/admin` with the promoted account. On `/timer`, enter any value from 1 to 240 minutes to use a custom session length.
+Register, sign in, open `/dashboard`, visit `/rewards`, and open `/admin` with the promoted account. On `/timer`, enter any value from 1 to 240 minutes to use a custom session length. Submit a suggestion or bug from `/feedback` and review it under **Admin → Feedback**.
 
 ## Later phases
 

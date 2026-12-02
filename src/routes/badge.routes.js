@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate, requireActive, requireRole } from '../middleware/auth.js';
 import { awardBadge, createBadge, findUsers, listBadges, updateBadge } from '../services/badge.service.js';
-import { emitActivity, emitToUser } from '../sockets/index.js';
+import { emitToUser } from '../sockets/index.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { validateBody } from '../middleware/validate.js';
 import { awardBadgeSchema, createBadgeSchema, updateBadgeSchema } from '../utils/validation.js';
@@ -50,7 +50,6 @@ router.post(
     const result = await awardBadge(req.auth.token, req.body.user_id, req.params.id);
     emitToUser(req.body.user_id, 'notification:new', { count: 1, at: new Date().toISOString() });
     emitToUser(req.body.user_id, 'gamification:updated', { at: new Date().toISOString() });
-    emitActivity(req.auth.user.id, 'badge', 'awarded', req.params.id);
     res.json({ success: true, data: result });
   }),
 );

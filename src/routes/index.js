@@ -3,6 +3,7 @@ import adminRoutes from './admin.routes.js';
 import analyticsRoutes from './analytics.routes.js';
 import badgeRoutes from './badge.routes.js';
 import { createAuthRoutes } from './auth.routes.js';
+import feedbackRoutes from './feedback.routes.js';
 import gamificationRoutes from './gamification.routes.js';
 import habitRoutes from './habits.routes.js';
 import healthRoutes from './health.routes.js';
@@ -22,6 +23,7 @@ export const createRoutes = (useRedis = false) => {
   router.use('/timer', timerRoutes);
   router.use('/analytics', analyticsRoutes);
   router.use('/gamification', gamificationRoutes);
+  router.use('/feedback', feedbackRoutes);
   router.use('/profile', profileRoutes);
 
   return router;

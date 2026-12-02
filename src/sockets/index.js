@@ -11,20 +11,6 @@ export const emitToUser = (userId, event, payload) => {
   io?.to(`user:${userId}`).emit(event, payload);
 };
 
-export const emitToAdmins = (event, payload) => {
-  io?.to('admins').emit(event, payload);
-};
-
-export const emitActivity = (userId, type, action, targetId = null) => {
-  emitToAdmins('admin:activity', {
-    userId,
-    type,
-    action,
-    targetId,
-    at: new Date().toISOString(),
-  });
-};
-
 export const initializeSockets = (httpServer) => {
   io = new Server(httpServer, {
     cors: {
@@ -57,9 +43,8 @@ export const initializeSockets = (httpServer) => {
   }
 
   io.on('connection', (socket) => {
-    const { id, role } = socket.data.user;
+    const { id } = socket.data.user;
     socket.join(`user:${id}`);
-    if (role === 'admin') socket.join('admins');
     logger.debug(`Socket connected: ${socket.id} (${id})`);
     socket.on('disconnect', () => logger.debug(`Socket disconnected: ${socket.id}`));
   });

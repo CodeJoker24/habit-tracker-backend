@@ -119,8 +119,16 @@ const withBadgeProgress = (badge, metrics) => {
   };
 };
 
+const notificationCutoff = () =>
+  new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+const pruneReadNotifications = async (client) => {
+  await client.from('notifications').delete().eq('read', true).lt('created_at', notificationCutoff());
+};
+
 export const getGamificationOverview = async (token, userId) => {
   const client = dataClient(token);
+  await pruneReadNotifications(client);
   const [{ metrics }, badges, userBadgesResult, notificationsResult, leaderboardResult] = await Promise.all([
     computeMetrics(client),
     fetchAll(client, 'badges', 'Could not load badges', { column: 'sort_order' }),
@@ -274,4 +282,26 @@ export const markAllNotificationsRead = async (token) =>
   unwrap(
     await dataClient(token).from('notifications').update({ read: true }).eq('read', false).select(),
     'Could not update notifications',
+  );
+
+export const deleteNotification = async (token, userId, id) =>
+  unwrap(
+    await dataClient(token)
+      .from('notifications')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select()
+      .maybeSingle(),
+    'Could not delete notification',
+  );
+
+export const deleteAllNotifications = async (token, userId) =>
+  unwrap(
+    await dataClient(token)
+      .from('notifications')
+      .delete()
+      .eq('user_id', userId)
+      .select(),
+    'Could not clear notifications',
   );
