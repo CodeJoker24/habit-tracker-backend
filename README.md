@@ -13,6 +13,7 @@ REST and realtime API for the Habit Tracker productivity platform. It handles au
 - **Frontend app:** https://habit-tracker-nu-pearl.vercel.app
 - **Frontend repository:** https://github.com/CodeJoker24/habit-tracker
 - **Project review:** https://github.com/CodeJoker24/habit-tracker/blob/main/PROJECT_REVIEW.md
+- **Status:** Deployed and production-ready; every finding in the project review is resolved.
 
 ## Contents
 
